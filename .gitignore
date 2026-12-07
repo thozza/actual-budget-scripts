@@ -1,0 +1,22 @@
+# Bank exports and generated output (personal financial data)
+Pohyby_na_uctu*
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+.env
+
+# Tool caches
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# Editors and OS
+.idea
+.vscode
+*.swp
+.DS_Store
