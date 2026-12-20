@@ -2,7 +2,8 @@
 
 Helper scripts for importing data into [Actual Budget](https://actualbudget.org/).
 
-Requires Python 3.10+ (standard library only).
+Requires Python 3.10+ (standard library only). `ynab4-deferred-income` also
+needs Node.js 22+.
 
 ## Scripts
 
@@ -36,12 +37,23 @@ The output keeps the input format (`;`-delimited, quoted, UTF-8 with BOM).
 
 Default output path is `<input>-actual.csv` next to the input file.
 
+### [`ynab4-deferred-income/`](ynab4-deferred-income/README.md)
+
+Fixes YNAB4 "Income for next month" that Actual's YNAB4 importer books as income
+of the month it arrived in, which leaves past months with money "To Budget"
+([actualbudget/actual#10022](https://github.com/actualbudget/actual/issues/10022)).
+Takes the amounts from the original YNAB4 budget or, without it, detects the
+affected months in the imported budget, and holds that income for next month.
+
 ## Development
 
-Linting and formatting uses [ruff](https://docs.astral.sh/ruff/) via
-[just](https://just.systems/):
+Tasks run via [just](https://just.systems/). Python linting and formatting uses
+[ruff](https://docs.astral.sh/ruff/):
 
 ```sh
-just lint   # ruff check + ruff format --check
-just fmt    # auto-fix and format
+just lint          # ruff check + ruff format --check
+just fmt           # auto-fix and format
+just setup         # install Node.js dependencies (npm ci --ignore-scripts)
+just test          # run Node.js tests
+just update-locks  # update package-lock.json within package.json ranges
 ```

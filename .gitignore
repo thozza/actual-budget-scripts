@@ -1,5 +1,7 @@
 # Bank exports and generated output (personal financial data)
 Pohyby_na_uctu*
+*.ynab4.zip
+*.ynab4/
 
 # Python bytecode
 __pycache__/
@@ -20,3 +22,6 @@ venv/
 .vscode
 *.swp
 .DS_Store
+
+# AI tools
+.claude

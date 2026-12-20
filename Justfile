@@ -9,3 +9,17 @@ lint:
 fmt:
     ruff check --fix .
     ruff format .
+
+# Install Node.js dependencies of ynab4-deferred-income. Install scripts are
+# not needed: better-sqlite3 ships prebuilt binaries for common platforms.
+setup:
+    npm --prefix ynab4-deferred-income ci --ignore-scripts
+
+# Update package-lock.json of ynab4-deferred-income to the newest versions
+# that package.json allows (run just setup afterwards)
+update-locks:
+    npm --prefix ynab4-deferred-income update --package-lock-only --ignore-scripts
+
+# Run the Node.js tests of ynab4-deferred-income
+test:
+    npm --prefix ynab4-deferred-income test

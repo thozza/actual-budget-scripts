@@ -1,0 +1,14 @@
+{
+  "name": "ynab4-deferred-income",
+  "private": true,
+  "description": "Fix YNAB4 \"Income for next month\" lost during import into Actual Budget",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@actual-app/api": "26.12.0"
+  }
+}

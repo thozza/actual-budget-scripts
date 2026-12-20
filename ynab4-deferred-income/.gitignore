@@ -1,0 +1,6 @@
+node_modules/
+
+# Hold plans contain personal financial data
+*.json
+!package.json
+!package-lock.json
