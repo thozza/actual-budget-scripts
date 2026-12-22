@@ -5,13 +5,29 @@ import argparse
 import csv
 import sys
 from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 DEFAULT_SKIP_ROWS = 12
 NOTES_SEPARATOR = " | "
 
+# Metadata keys (from the rows before the header) needed for OFX output.
+OFX_METADATA_KEYS = (
+    "accountId",
+    "bankId",
+    "currency",
+    "dateStart",
+    "dateEnd",
+    "closingBalance",
+)
+
 # Column indexes (spreadsheet letters). Accessed by position because the
 # header contains "Poznámka" twice (columns L and Q).
+COL_A_ID = 0  # ID operace
+COL_B_DATE = 1  # Datum
+COL_C_AMOUNT = 2  # Objem
+COL_D_CURRENCY = 3  # Měna
 COL_E_ACCOUNT = 4  # Protiúčet
 COL_G_BANK_CODE = 6  # Kód banky
 COL_J_VS = 9  # VS
@@ -23,6 +39,10 @@ COL_Q_NOTE = 16  # Poznámka
 # Header names expected at the positions above. Checked before processing so
 # a change in the export format fails loudly instead of mixing up columns.
 EXPECTED_HEADER = {
+    COL_A_ID: "ID operace",
+    COL_B_DATE: "Datum",
+    COL_C_AMOUNT: "Objem",
+    COL_D_CURRENCY: "Měna",
     COL_E_ACCOUNT: "Protiúčet",
     COL_G_BANK_CODE: "Kód banky",
     COL_J_VS: "VS",
@@ -35,6 +55,15 @@ EXPECTED_HEADER = {
 
 class InputError(Exception):
     """Invalid input. The message is printed as "error: <message>"."""
+
+
+@dataclass
+class OfxTransaction:
+    fitid: str
+    posted: date
+    amount: Decimal
+    name: str
+    memo: str
 
 
 @dataclass
@@ -92,6 +121,71 @@ def make_notes(row: list[str]) -> str:
             f"VS:{row[COL_J_VS]}",
         ]
     )
+
+
+def parse_amount(text: str) -> Decimal:
+    """Parse a Fio amount like "-884,04" or "4 893,11"."""
+    normalized = text.replace(" ", "").replace("\u00a0", "").replace(",", ".")
+    try:
+        amount = Decimal(normalized)
+    except InvalidOperation:
+        raise InputError(f"invalid amount {text!r}") from None
+    if not amount.is_finite():
+        raise InputError(f"invalid amount {text!r}")
+    return amount
+
+
+def parse_date(text: str) -> date:
+    """Parse a Fio date like "22.12.2026"."""
+    try:
+        return datetime.strptime(text.strip(), "%d.%m.%Y").date()
+    except ValueError:
+        raise InputError(f"invalid date {text!r}, expected DD.MM.YYYY") from None
+
+
+def ofx_transactions(export: Export) -> list[OfxTransaction]:
+    """Convert export rows to OFX transactions. Raises InputError."""
+    for key in OFX_METADATA_KEYS:
+        if not export.metadata.get(key):
+            raise InputError(
+                f"missing metadata {key!r} in the rows before the header "
+                f"(wrong --skip-rows?)"
+            )
+    currency = export.metadata["currency"]
+
+    transactions = []
+    seen_ids = set()
+    for line_num, row in export.rows:
+        fitid = row[COL_A_ID].strip()
+        if not fitid:
+            raise InputError(f"line {line_num}: empty ID operace")
+        if fitid in seen_ids:
+            raise InputError(f"line {line_num}: duplicate ID operace {fitid}")
+        seen_ids.add(fitid)
+
+        row_currency = row[COL_D_CURRENCY].strip()
+        if row_currency != currency:
+            raise InputError(
+                f"line {line_num}: currency {row_currency} differs from "
+                f"the account currency {currency}"
+            )
+
+        try:
+            posted = parse_date(row[COL_B_DATE])
+            amount = parse_amount(row[COL_C_AMOUNT])
+        except InputError as err:
+            raise InputError(f"line {line_num}: {err}") from None
+
+        transactions.append(
+            OfxTransaction(
+                fitid=fitid,
+                posted=posted,
+                amount=amount,
+                name=make_payee(row, line_num),
+                memo=make_notes(row),
+            )
+        )
+    return transactions
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
