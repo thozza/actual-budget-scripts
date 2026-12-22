@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Convert a Fio bank "csv-api" export for import into Actual Budget.
 
-csv: add PAYEE and NOTES columns to the CSV. ofx: write an OFX file with the
-Fio operation ID as FITID, so Actual can match transactions by ID.
+ofx (default): write an OFX file with the Fio operation ID as FITID, so Actual
+can match transactions by ID. csv: add PAYEE and NOTES columns to the CSV.
 """
 
 import argparse
@@ -291,15 +291,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "-o",
         "--output",
         type=Path,
-        help="output file (default: <input>-actual.csv or <input>-actual.ofx)",
+        help="output file (default: <input>-actual.ofx or <input>-actual.csv)",
     )
     parser.add_argument(
         "-f",
         "--format",
         choices=["csv", "ofx"],
-        default="csv",
+        default="ofx",
         help="csv: input CSV with PAYEE and NOTES columns added, "
-        "ofx: OFX file with transaction IDs (default: csv)",
+        "ofx: OFX file with transaction IDs (default: ofx)",
     )
     parser.add_argument(
         "-s",

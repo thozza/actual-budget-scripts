@@ -10,25 +10,9 @@ needs Node.js 22+.
 ### `fio_csv_to_actual.py`
 
 Converts a Fio bank "csv-api" transaction export for import into Actual Budget,
-either as a CSV (`--format csv`, the default) or as an OFX file
-(`--format ofx`). It discards the leading metadata rows (12 by default) and
+either as an OFX file (`--format ofx`, the default) or as a CSV
+(`--format csv`). It discards the leading metadata rows (12 by default) and
 keeps the next row as the header.
-
-#### CSV output
-
-Appends two columns to every data row:
-
-- **PAYEE**: column L (`Poznámka`). If empty, falls back to
-  `<Typ> (<Protiúčet>/<Kód banky>)`. If the counter-account and bank code are
-  empty too, only `<Typ>` is used and a warning with the line number is printed.
-- **NOTES**: `<Zpráva pro příjemce> | <Poznámka (col Q)> | CU:<Protiúčet>/<Kód banky> | VS:<VS>`
-  (`|` rather than `#`, because Actual treats `#word` in notes as a tag)
-
-In both columns, `<Protiúčet>/<Kód banky>` is left out entirely (no `/`) only
-when both parts are empty. If just one is set, the `/` stays so it is clear
-which one it is.
-
-The output keeps the input format (`;`-delimited, quoted, UTF-8 with BOM).
 
 #### OFX output
 
@@ -44,10 +28,10 @@ Each transaction has:
 - **FITID**: `ID operace`
 - **DTPOSTED**, **TRNAMT**, **TRNTYPE**: date, amount (dot as decimal
   separator) and `DEBIT`/`CREDIT` by sign
-- **NAME**: the same value as PAYEE in the CSV output. Actual uses it as both
-  the payee and the imported payee.
-- **MEMO**: the same value as NOTES in the CSV output. Actual imports it into
-  Notes only when "Import notes" is ticked in the import dialog.
+- **NAME**: the same value as PAYEE in the CSV output (below). Actual uses it
+  as both the payee and the imported payee.
+- **MEMO**: the same value as NOTES in the CSV output (below). Actual imports
+  it into Notes only when "Import notes" is ticked in the import dialog.
 
 It fails with an error if an `ID operace` is empty or repeated, or a row has a
 different currency than the account. It prints the number of rows, the date
@@ -73,6 +57,22 @@ preview for wrong matches or duplicates. The same applies to the other half of
 a transfer created by a rule: it has no ID, so it merges with the imported
 transaction of the other account in the same way.
 
+#### CSV output
+
+Appends two columns to every data row:
+
+- **PAYEE**: column L (`Poznámka`). If empty, falls back to
+  `<Typ> (<Protiúčet>/<Kód banky>)`. If the counter-account and bank code are
+  empty too, only `<Typ>` is used and a warning with the line number is printed.
+- **NOTES**: `<Zpráva pro příjemce> | <Poznámka (col Q)> | CU:<Protiúčet>/<Kód banky> | VS:<VS>`
+  (`|` rather than `#`, because Actual treats `#word` in notes as a tag)
+
+In both columns, `<Protiúčet>/<Kód banky>` is left out entirely (no `/`) only
+when both parts are empty. If just one is set, the `/` stays so it is clear
+which one it is.
+
+The output keeps the input format (`;`-delimited, quoted, UTF-8 with BOM).
+
 #### Usage
 
 Before writing anything, the script checks that the header has the expected
@@ -82,11 +82,11 @@ an error and writes no output.
 
 ```sh
 ./fio_csv_to_actual.py input.csv
-./fio_csv_to_actual.py input.csv -o output.csv --skip-rows 10
-./fio_csv_to_actual.py input.csv --format ofx
+./fio_csv_to_actual.py input.csv -o output.ofx --skip-rows 10
+./fio_csv_to_actual.py input.csv --format csv
 ```
 
-Default output path is `<input>-actual.csv` or `<input>-actual.ofx` next to the
+Default output path is `<input>-actual.ofx` or `<input>-actual.csv` next to the
 input file.
 
 ### [`ynab4-deferred-income/`](ynab4-deferred-income/README.md)
