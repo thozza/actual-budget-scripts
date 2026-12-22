@@ -31,6 +31,12 @@ def write_mutated_fixture(path: Path, mutation: str) -> None:
         text = text[: text.index('"10000000001";"01.12.2026"')]
     elif mutation == "duplicate_id":
         text = text.replace('"10000000002"', '"10000000001"')
+    elif mutation == "no_header":
+        text = text.replace('"ID operace"', '"ID"')
+    elif mutation == "renamed_header_column":
+        text = text.replace('"Typ";', '"Type";')
+    elif mutation == "extra_metadata_row":
+        text = text.replace('"idTo"', '"newKey";"x"\r\n"idTo"')
     path.write_text(text, encoding="utf-8-sig", newline="")
 
 
@@ -48,21 +54,29 @@ def test_csv_default_output_path(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "mutation, extra_args, message_part",
+    "mutation, message_part",
     [
-        ("none", ["--skip-rows", "11"], "unexpected header"),
-        ("extra_cell_in_row", [], "expected 19 columns"),
+        ("no_header", "no header row starting with 'ID operace' found"),
+        ("renamed_header_column", "unexpected header"),
+        ("extra_cell_in_row", "expected 19 columns"),
     ],
 )
-def test_csv_invalid_input_writes_nothing(
-    tmp_path, capsys, mutation, extra_args, message_part
-):
+def test_csv_invalid_input_writes_nothing(tmp_path, capsys, mutation, message_part):
     input_path = tmp_path / "in.csv"
     output = tmp_path / "out.csv"
     write_mutated_fixture(input_path, mutation)
-    assert main([str(input_path), "-f", "csv", "-o", str(output), *extra_args]) == 1
+    assert main([str(input_path), "-f", "csv", "-o", str(output)]) == 1
     assert message_part in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_extra_metadata_row_before_header(tmp_path):
+    input_path = tmp_path / "in.csv"
+    write_mutated_fixture(input_path, "extra_metadata_row")
+    csv_output = tmp_path / "out.csv"
+    assert main([str(input_path), "-f", "csv", "-o", str(csv_output)]) == 0
+    assert csv_output.read_bytes() == GOLDEN_CSV.read_bytes()
+    assert read_export(input_path).metadata["newKey"] == "x"
 
 
 @pytest.mark.parametrize(
@@ -103,7 +117,7 @@ def test_parse_date_invalid(text):
 
 
 def test_ofx_transactions_from_fixture():
-    export = read_export(FIXTURE, 12)
+    export = read_export(FIXTURE)
     transactions = ofx_transactions(export)
     assert len(transactions) == 5
     assert transactions[0] == OfxTransaction(
@@ -148,7 +162,7 @@ def mutate_export(export, mutation: str) -> None:
     ],
 )
 def test_ofx_transactions_invalid(mutation, message_part):
-    export = read_export(FIXTURE, 12)
+    export = read_export(FIXTURE)
     mutate_export(export, mutation)
     with pytest.raises(InputError) as excinfo:
         ofx_transactions(export)

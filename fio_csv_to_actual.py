@@ -15,7 +15,6 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-DEFAULT_SKIP_ROWS = 12
 NOTES_SEPARATOR = " | "
 
 # Characters not allowed in XML 1.0. ElementTree writes them as they are,
@@ -159,7 +158,7 @@ def ofx_transactions(export: Export) -> list[OfxTransaction]:
         if not export.metadata.get(key):
             raise InputError(
                 f"missing metadata {key!r} in the rows before the header "
-                f"(wrong --skip-rows?)"
+                f"(changed export format?)"
             )
     currency = export.metadata["currency"]
 
@@ -301,38 +300,37 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="csv: input CSV with PAYEE and NOTES columns added, "
         "ofx: OFX file with transaction IDs (default: ofx)",
     )
-    parser.add_argument(
-        "-s",
-        "--skip-rows",
-        type=int,
-        default=DEFAULT_SKIP_ROWS,
-        help=f"number of leading rows to discard before the header "
-        f"(default: {DEFAULT_SKIP_ROWS})",
-    )
     return parser.parse_args(argv)
 
 
-def read_export(path: Path, skip_rows: int) -> Export:
-    """Read and validate the export. Raises InputError on invalid input."""
+def read_export(path: Path) -> Export:
+    """Read and validate the export. Raises InputError on invalid input.
+
+    The header is the first row starting with "ID operace". The "key";"value"
+    rows before it are the export metadata.
+    """
     with path.open(newline="", encoding="utf-8-sig") as fin:
         reader = csv.reader(fin, delimiter=";")
 
-        # Skipped rows of the form "key";"value" are export metadata.
         metadata = {}
-        for _ in range(skip_rows):
-            skipped_row = next(reader, None)
-            if skipped_row is not None and len(skipped_row) == 2:
-                metadata[skipped_row[0].strip()] = skipped_row[1].strip()
+        for row in reader:
+            if row and row[0].strip() == EXPECTED_HEADER[COL_A_ID]:
+                header = row
+                break
+            if len(row) == 2:
+                metadata[row[0].strip()] = row[1].strip()
+        else:
+            raise InputError(
+                f"no header row starting with {EXPECTED_HEADER[COL_A_ID]!r} "
+                f"found in {path}"
+            )
 
-        header = next(reader, None)
-        if header is None:
-            raise InputError(f"no header found in {path}")
         errors = header_errors(header)
         if errors:
             details = "".join(f"\n  {err}" for err in errors)
             raise InputError(
                 f"unexpected header on line {reader.line_num} "
-                f"(wrong --skip-rows or changed export format?):{details}"
+                f"(changed export format?):{details}"
             )
 
         rows = []
@@ -365,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     # Read and validate everything before writing, so that an input error
     # never leaves a partial output file behind.
     try:
-        export = read_export(args.input, args.skip_rows)
+        export = read_export(args.input)
         if args.format == "ofx":
             transactions = ofx_transactions(export)
             ofx_text = build_ofx(export.metadata, transactions)
