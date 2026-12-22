@@ -36,14 +36,14 @@ def write_mutated_fixture(path: Path, mutation: str) -> None:
 
 def test_csv_output_matches_golden(tmp_path):
     output = tmp_path / "out.csv"
-    assert main([str(FIXTURE), "-o", str(output)]) == 0
+    assert main([str(FIXTURE), "-f", "csv", "-o", str(output)]) == 0
     assert output.read_bytes() == GOLDEN_CSV.read_bytes()
 
 
-def test_csv_is_default_format_and_default_output_path(tmp_path):
+def test_csv_default_output_path(tmp_path):
     input_path = tmp_path / "x.csv"
     shutil.copy(FIXTURE, input_path)
-    assert main([str(input_path)]) == 0
+    assert main([str(input_path), "-f", "csv"]) == 0
     assert (tmp_path / "x-actual.csv").read_bytes() == GOLDEN_CSV.read_bytes()
 
 
@@ -60,7 +60,7 @@ def test_csv_invalid_input_writes_nothing(
     input_path = tmp_path / "in.csv"
     output = tmp_path / "out.csv"
     write_mutated_fixture(input_path, mutation)
-    assert main([str(input_path), "-o", str(output), *extra_args]) == 1
+    assert main([str(input_path), "-f", "csv", "-o", str(output), *extra_args]) == 1
     assert message_part in capsys.readouterr().err
     assert not output.exists()
 
@@ -214,10 +214,10 @@ def test_ofx_special_characters_round_trip(tmp_path):
     assert stmttrn.findtext("MEMO").startswith("Faktura <1> & dobropis | ")
 
 
-def test_ofx_default_output_path_and_summary(tmp_path, capsys):
+def test_ofx_is_default_format_with_default_output_path_and_summary(tmp_path, capsys):
     input_path = tmp_path / "x.csv"
     shutil.copy(FIXTURE, input_path)
-    assert main([str(input_path), "--format", "ofx"]) == 0
+    assert main([str(input_path)]) == 0
     assert len(parse_ofx(tmp_path / "x-actual.ofx").findall(".//STMTTRN")) == 5
     err_lines = capsys.readouterr().err.splitlines()
     for line in [
