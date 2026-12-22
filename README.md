@@ -11,8 +11,8 @@ needs Node.js 22+.
 
 Converts a Fio bank "csv-api" transaction export for import into Actual Budget,
 either as an OFX file (`--format ofx`, the default) or as a CSV
-(`--format csv`). It discards the leading metadata rows (12 by default) and
-keeps the next row as the header.
+(`--format csv`). The header is the first row starting with `ID operace`; the
+`"key";"value"` metadata rows before it are not part of the CSV output.
 
 #### OFX output
 
@@ -77,12 +77,12 @@ The output keeps the input format (`;`-delimited, quoted, UTF-8 with BOM).
 
 Before writing anything, the script checks that the header has the expected
 names at the columns it uses, and that every data row has as many columns as the
-header. If not (wrong `--skip-rows` or a changed export format), it exits with
-an error and writes no output.
+header. If not (a changed export format), it exits with an error and writes no
+output.
 
 ```sh
 ./fio_csv_to_actual.py input.csv
-./fio_csv_to_actual.py input.csv -o output.ofx --skip-rows 10
+./fio_csv_to_actual.py input.csv -o output.ofx
 ./fio_csv_to_actual.py input.csv --format csv
 ```
 
