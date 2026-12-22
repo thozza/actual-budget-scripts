@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Add PAYEE and NOTES columns to a Fio bank "csv-api" export for Actual Budget."""
+"""Convert a Fio bank "csv-api" export for import into Actual Budget.
+
+csv: add PAYEE and NOTES columns to the CSV. ofx: write an OFX file with the
+Fio operation ID as FITID, so Actual can match transactions by ID.
+"""
 
 import argparse
 import csv
 import sys
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -188,6 +193,90 @@ def ofx_transactions(export: Export) -> list[OfxTransaction]:
     return transactions
 
 
+def ofx_date(value: date) -> str:
+    return value.strftime("%Y%m%d")
+
+
+def ofx_amount(value: Decimal) -> str:
+    return f"{value:.2f}"
+
+
+def add_element(parent: ET.Element, tag: str, text: str | None = None) -> ET.Element:
+    element = ET.SubElement(parent, tag)
+    element.text = text
+    return element
+
+
+def add_status(parent: ET.Element) -> None:
+    status = add_element(parent, "STATUS")
+    add_element(status, "CODE", "0")
+    add_element(status, "SEVERITY", "INFO")
+
+
+def build_ofx(metadata: dict[str, str], transactions: list[OfxTransaction]) -> str:
+    """Return an OFX 2.2 (XML) bank statement.
+
+    XML rather than SGML, because Actual parses XML directly, while its SGML
+    fallback is regex based and breaks on "<" or ">" in text.
+    """
+    date_end = ofx_date(parse_date(metadata["dateEnd"]))
+
+    ofx = ET.Element("OFX")
+    sonrs = add_element(add_element(ofx, "SIGNONMSGSRSV1"), "SONRS")
+    add_status(sonrs)
+    add_element(sonrs, "DTSERVER", date_end)
+    add_element(sonrs, "LANGUAGE", "CES")
+
+    stmttrnrs = add_element(add_element(ofx, "BANKMSGSRSV1"), "STMTTRNRS")
+    add_element(stmttrnrs, "TRNUID", "0")
+    add_status(stmttrnrs)
+    stmtrs = add_element(stmttrnrs, "STMTRS")
+    add_element(stmtrs, "CURDEF", metadata["currency"])
+    account = add_element(stmtrs, "BANKACCTFROM")
+    add_element(account, "BANKID", metadata["bankId"])
+    add_element(account, "ACCTID", metadata["accountId"])
+    add_element(account, "ACCTTYPE", "CHECKING")
+
+    tranlist = add_element(stmtrs, "BANKTRANLIST")
+    add_element(tranlist, "DTSTART", ofx_date(parse_date(metadata["dateStart"])))
+    add_element(tranlist, "DTEND", date_end)
+    for transaction in transactions:
+        stmttrn = add_element(tranlist, "STMTTRN")
+        add_element(stmttrn, "TRNTYPE", "DEBIT" if transaction.amount < 0 else "CREDIT")
+        add_element(stmttrn, "DTPOSTED", ofx_date(transaction.posted))
+        add_element(stmttrn, "TRNAMT", ofx_amount(transaction.amount))
+        add_element(stmttrn, "FITID", transaction.fitid)
+        add_element(stmttrn, "NAME", transaction.name)
+        add_element(stmttrn, "MEMO", transaction.memo)
+
+    ledgerbal = add_element(stmtrs, "LEDGERBAL")
+    add_element(
+        ledgerbal, "BALAMT", ofx_amount(parse_amount(metadata["closingBalance"]))
+    )
+    add_element(ledgerbal, "DTASOF", date_end)
+
+    ET.indent(ofx)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<?OFX OFXHEADER="200" VERSION="220" SECURITY="NONE" '
+        'OLDFILEUID="NONE" NEWFILEUID="NONE"?>\n'
+        f"{ET.tostring(ofx, encoding='unicode')}\n"
+    )
+
+
+def summary(transactions: list[OfxTransaction], currency: str) -> str:
+    """Return totals to check against the bank statement."""
+    lines = [f"rows: {len(transactions)}"]
+    if transactions:
+        dates = [transaction.posted for transaction in transactions]
+        lines.append(f"dates: {min(dates)} - {max(dates)}")
+    inflow = sum((t.amount for t in transactions if t.amount > 0), Decimal(0))
+    outflow = sum((t.amount for t in transactions if t.amount < 0), Decimal(0))
+    lines.append(f"inflow: {ofx_amount(inflow)} {currency}")
+    lines.append(f"outflow: {ofx_amount(outflow)} {currency}")
+    return "\n".join(lines)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="input CSV file")
@@ -195,7 +284,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "-o",
         "--output",
         type=Path,
-        help="output CSV file (default: <input>-actual.csv)",
+        help="output file (default: <input>-actual.csv or <input>-actual.ofx)",
+    )
+    parser.add_argument(
+        "-f",
+        "--format",
+        choices=["csv", "ofx"],
+        default="csv",
+        help="csv: input CSV with PAYEE and NOTES columns added, "
+        "ofx: OFX file with transaction IDs (default: csv)",
     )
     parser.add_argument(
         "-s",
@@ -254,17 +351,26 @@ def write_csv(output: Path, export: Export) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    output = args.output or args.input.with_name(f"{args.input.stem}-actual.csv")
+    output = args.output or args.input.with_name(
+        f"{args.input.stem}-actual.{args.format}"
+    )
 
     # Read and validate everything before writing, so that an input error
     # never leaves a partial output file behind.
     try:
         export = read_export(args.input, args.skip_rows)
+        if args.format == "ofx":
+            transactions = ofx_transactions(export)
+            ofx_text = build_ofx(export.metadata, transactions)
     except InputError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
 
-    write_csv(output, export)
+    if args.format == "csv":
+        write_csv(output, export)
+    else:
+        output.write_text(ofx_text, encoding="utf-8")
+        print(summary(transactions, export.metadata["currency"]), file=sys.stderr)
     print(f"wrote {len(export.rows)} rows to {output}", file=sys.stderr)
     return 0
 
