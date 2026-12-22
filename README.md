@@ -54,7 +54,8 @@ different currency than the account. It prints the number of rows, the date
 range and the inflow and outflow totals, to check against the bank statement.
 
 Rules can match the counter-account in Notes, for example
-`Notes contains CU:111111111/0800`.
+`Notes contains CU:111111111/0800`, or the payee as it came from the bank,
+for example `Imported payee is Pekárna Novák`.
 
 How Actual matches imported transactions (as of
 [`matchTransactions`](https://github.com/actualbudget/actual/blob/master/packages/loot-core/src/server/accounts/sync.ts)):

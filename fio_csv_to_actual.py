@@ -7,6 +7,7 @@ Fio operation ID as FITID, so Actual can match transactions by ID.
 
 import argparse
 import csv
+import re
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -16,6 +17,10 @@ from pathlib import Path
 
 DEFAULT_SKIP_ROWS = 12
 NOTES_SEPARATOR = " | "
+
+# Characters not allowed in XML 1.0. ElementTree writes them as they are,
+# which makes the OFX file unparsable.
+XML_INVALID_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 # Metadata keys (from the rows before the header) needed for OFX output.
 OFX_METADATA_KEYS = (
@@ -181,13 +186,14 @@ def ofx_transactions(export: Export) -> list[OfxTransaction]:
         except InputError as err:
             raise InputError(f"line {line_num}: {err}") from None
 
+        name = make_payee(row, line_num)
+        memo = make_notes(row)
+        if XML_INVALID_CHARS.search(name + memo):
+            raise InputError(f"line {line_num}: control character in text")
+
         transactions.append(
             OfxTransaction(
-                fitid=fitid,
-                posted=posted,
-                amount=amount,
-                name=make_payee(row, line_num),
-                memo=make_notes(row),
+                fitid=fitid, posted=posted, amount=amount, name=name, memo=memo
             )
         )
     return transactions
@@ -270,8 +276,9 @@ def summary(transactions: list[OfxTransaction], currency: str) -> str:
     if transactions:
         dates = [transaction.posted for transaction in transactions]
         lines.append(f"dates: {min(dates)} - {max(dates)}")
-    inflow = sum((t.amount for t in transactions if t.amount > 0), Decimal(0))
-    outflow = sum((t.amount for t in transactions if t.amount < 0), Decimal(0))
+    amounts = [transaction.amount for transaction in transactions]
+    inflow = sum((amount for amount in amounts if amount > 0), Decimal(0))
+    outflow = sum((amount for amount in amounts if amount < 0), Decimal(0))
     lines.append(f"inflow: {ofx_amount(inflow)} {currency}")
     lines.append(f"outflow: {ofx_amount(outflow)} {currency}")
     return "\n".join(lines)
