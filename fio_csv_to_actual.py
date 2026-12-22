@@ -4,6 +4,7 @@
 import argparse
 import csv
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_SKIP_ROWS = 12
@@ -30,6 +31,17 @@ EXPECTED_HEADER = {
     COL_N_TYPE: "Typ",
     COL_Q_NOTE: "Poznámka",
 }
+
+
+class InputError(Exception):
+    """Invalid input. The message is printed as "error: <message>"."""
+
+
+@dataclass
+class Export:
+    metadata: dict[str, str]
+    header: list[str]
+    rows: list[tuple[int, list[str]]]  # (line number, cells)
 
 
 def header_errors(header: list[str]) -> list[str]:
@@ -82,7 +94,7 @@ def make_notes(row: list[str]) -> str:
     )
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="input CSV file")
     parser.add_argument(
@@ -99,52 +111,67 @@ def parse_args() -> argparse.Namespace:
         help=f"number of leading rows to discard before the header "
         f"(default: {DEFAULT_SKIP_ROWS})",
     )
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
-def main() -> int:
-    args = parse_args()
-    output = args.output or args.input.with_name(f"{args.input.stem}-actual.csv")
-
-    # Build all output rows in memory first so that a validation error never
-    # leaves a partial output file behind.
-    with args.input.open(newline="", encoding="utf-8-sig") as fin:
+def read_export(path: Path, skip_rows: int) -> Export:
+    """Read and validate the export. Raises InputError on invalid input."""
+    with path.open(newline="", encoding="utf-8-sig") as fin:
         reader = csv.reader(fin, delimiter=";")
 
-        for _ in range(args.skip_rows):
-            next(reader, None)
+        # Skipped rows of the form "key";"value" are export metadata.
+        metadata = {}
+        for _ in range(skip_rows):
+            skipped_row = next(reader, None)
+            if skipped_row is not None and len(skipped_row) == 2:
+                metadata[skipped_row[0].strip()] = skipped_row[1].strip()
 
         header = next(reader, None)
         if header is None:
-            print(f"error: no header found in {args.input}", file=sys.stderr)
-            return 1
+            raise InputError(f"no header found in {path}")
         errors = header_errors(header)
         if errors:
-            print(
-                f"error: unexpected header on line {reader.line_num} "
-                f"(wrong --skip-rows or changed export format?):",
-                file=sys.stderr,
+            details = "".join(f"\n  {err}" for err in errors)
+            raise InputError(
+                f"unexpected header on line {reader.line_num} "
+                f"(wrong --skip-rows or changed export format?):{details}"
             )
-            for err in errors:
-                print(f"  {err}", file=sys.stderr)
-            return 1
-        out_rows = [[*header, "PAYEE", "NOTES"]]
+
+        rows = []
         for row in reader:
             if not any(cell.strip() for cell in row):
                 continue
             if len(row) != len(header):
-                print(
-                    f"error: line {reader.line_num}: expected {len(header)} "
-                    f"columns (as in header), got {len(row)}",
-                    file=sys.stderr,
+                raise InputError(
+                    f"line {reader.line_num}: expected {len(header)} "
+                    f"columns (as in header), got {len(row)}"
                 )
-                return 1
-            out_rows.append([*row, make_payee(row, reader.line_num), make_notes(row)])
+            rows.append((reader.line_num, row))
+    return Export(metadata, header, rows)
 
+
+def write_csv(output: Path, export: Export) -> None:
+    out_rows = [[*export.header, "PAYEE", "NOTES"]]
+    for line_num, row in export.rows:
+        out_rows.append([*row, make_payee(row, line_num), make_notes(row)])
     with output.open("w", newline="", encoding="utf-8-sig") as fout:
         csv.writer(fout, delimiter=";", quoting=csv.QUOTE_ALL).writerows(out_rows)
 
-    print(f"wrote {len(out_rows) - 1} rows to {output}", file=sys.stderr)
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    output = args.output or args.input.with_name(f"{args.input.stem}-actual.csv")
+
+    # Read and validate everything before writing, so that an input error
+    # never leaves a partial output file behind.
+    try:
+        export = read_export(args.input, args.skip_rows)
+    except InputError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+
+    write_csv(output, export)
+    print(f"wrote {len(export.rows)} rows to {output}", file=sys.stderr)
     return 0
 
 
