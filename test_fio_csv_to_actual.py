@@ -131,6 +131,8 @@ def mutate_export(export, mutation: str) -> None:
         rows[0][1] = "2026-12-01"
     elif mutation == "bad_amount_row_1":
         rows[0][2] = "x"
+    elif mutation == "control_char_in_message_row_2":
+        rows[1][12] = "Faktura\x01"
 
 
 @pytest.mark.parametrize(
@@ -142,6 +144,7 @@ def mutate_export(export, mutation: str) -> None:
         ("missing_metadata_bankId", "missing metadata 'bankId'"),
         ("bad_date_row_1", "line 14"),
         ("bad_amount_row_1", "line 14"),
+        ("control_char_in_message_row_2", "line 15: control character"),
     ],
 )
 def test_ofx_transactions_invalid(mutation, message_part):
