@@ -1,4 +1,5 @@
 import shutil
+import xml.etree.ElementTree as ET
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -26,6 +27,10 @@ def write_mutated_fixture(path: Path, mutation: str) -> None:
     text = FIXTURE.read_text(encoding="utf-8-sig")
     if mutation == "extra_cell_in_row":
         text = text.replace('"20000000003"', '"20000000003";"extra"')
+    elif mutation == "no_transactions":
+        text = text[: text.index('"10000000001";"01.12.2026"')]
+    elif mutation == "duplicate_id":
+        text = text.replace('"10000000002"', '"10000000001"')
     path.write_text(text, encoding="utf-8-sig", newline="")
 
 
@@ -145,3 +150,97 @@ def test_ofx_transactions_invalid(mutation, message_part):
     with pytest.raises(InputError) as excinfo:
         ofx_transactions(export)
     assert message_part in str(excinfo.value)
+
+
+OFX_HEADER = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n<?OFX OFXHEADER="200" VERSION="220"'
+)
+
+
+def parse_ofx(path: Path) -> ET.Element:
+    """Parse an OFX file the way Actual does: split at <OFX>, parse as XML."""
+    text = path.read_text(encoding="utf-8")
+    body = text.split("<OFX>", 1)[1]
+    return ET.fromstring(f"<OFX>{body}")
+
+
+def run_ofx(tmp_path: Path) -> ET.Element:
+    output = tmp_path / "out.ofx"
+    assert main([str(FIXTURE), "-f", "ofx", "-o", str(output)]) == 0
+    assert output.read_text(encoding="utf-8").startswith(OFX_HEADER)
+    return parse_ofx(output)
+
+
+def test_ofx_header_and_account(tmp_path):
+    stmtrs = run_ofx(tmp_path).find("BANKMSGSRSV1/STMTTRNRS/STMTRS")
+    assert stmtrs.findtext("CURDEF") == "CZK"
+    assert stmtrs.findtext("BANKACCTFROM/BANKID") == "2010"
+    assert stmtrs.findtext("BANKACCTFROM/ACCTID") == "1234567890"
+    assert stmtrs.findtext("BANKACCTFROM/ACCTTYPE") == "CHECKING"
+    assert stmtrs.findtext("BANKTRANLIST/DTSTART") == "20261201"
+    assert stmtrs.findtext("BANKTRANLIST/DTEND") == "20261205"
+    assert stmtrs.findtext("LEDGERBAL/BALAMT") == "2735.00"
+    assert stmtrs.findtext("LEDGERBAL/DTASOF") == "20261205"
+
+
+@pytest.mark.parametrize(
+    "index, expected",
+    [
+        (
+            0,
+            {
+                "TRNTYPE": "DEBIT",
+                "DTPOSTED": "20261201",
+                "TRNAMT": "-150.00",
+                "FITID": "10000000001",
+                "NAME": "Pekárna Novák",
+            },
+        ),
+        (1, {"TRNTYPE": "CREDIT", "TRNAMT": "1500.50", "NAME": "ACME s.r.o."}),
+        (3, {"TRNAMT": "-115.50", "NAME": "Platba kartou"}),
+    ],
+)
+def test_ofx_transaction_fields(tmp_path, index, expected):
+    stmttrn = run_ofx(tmp_path).findall(".//STMTTRN")[index]
+    for tag, value in expected.items():
+        assert stmttrn.findtext(tag) == value
+
+
+def test_ofx_special_characters_round_trip(tmp_path):
+    stmttrn = run_ofx(tmp_path).findall(".//STMTTRN")[1]
+    assert stmttrn.findtext("MEMO").startswith("Faktura <1> & dobropis | ")
+
+
+def test_ofx_default_output_path_and_summary(tmp_path, capsys):
+    input_path = tmp_path / "x.csv"
+    shutil.copy(FIXTURE, input_path)
+    assert main([str(input_path), "--format", "ofx"]) == 0
+    assert len(parse_ofx(tmp_path / "x-actual.ofx").findall(".//STMTTRN")) == 5
+    err_lines = capsys.readouterr().err.splitlines()
+    for line in [
+        "rows: 5",
+        "dates: 2026-12-01 - 2026-12-05",
+        "inflow: 2500.50 CZK",
+        "outflow: -765.50 CZK",
+    ]:
+        assert line in err_lines
+
+
+def test_ofx_no_transactions(tmp_path, capsys):
+    input_path = tmp_path / "in.csv"
+    output = tmp_path / "out.ofx"
+    write_mutated_fixture(input_path, "no_transactions")
+    assert main([str(input_path), "-f", "ofx", "-o", str(output)]) == 0
+    assert parse_ofx(output).findall(".//STMTTRN") == []
+    err = capsys.readouterr().err
+    assert "rows: 0" in err.splitlines()
+    assert "dates:" not in err
+
+
+def test_ofx_invalid_input_writes_nothing(tmp_path, capsys):
+    input_path = tmp_path / "in.csv"
+    output = tmp_path / "out.ofx"
+    write_mutated_fixture(input_path, "duplicate_id")
+    assert main([str(input_path), "-f", "ofx", "-o", str(output)]) == 1
+    assert "duplicate ID operace" in capsys.readouterr().err
+    assert not output.exists()
