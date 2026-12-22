@@ -20,6 +20,13 @@ setup:
 update-locks:
     npm --prefix ynab4-deferred-income update --package-lock-only --ignore-scripts
 
+# Run all tests
+test: test-py test-js
+
+# Run the Python tests
+test-py:
+    pytest
+
 # Run the Node.js tests of ynab4-deferred-income
-test:
+test-js:
     npm --prefix ynab4-deferred-income test

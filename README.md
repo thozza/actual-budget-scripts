@@ -48,12 +48,15 @@ affected months in the imported budget, and holds that income for next month.
 ## Development
 
 Tasks run via [just](https://just.systems/). Python linting and formatting uses
-[ruff](https://docs.astral.sh/ruff/):
+[ruff](https://docs.astral.sh/ruff/), Python tests use
+[pytest](https://docs.pytest.org/):
 
 ```sh
 just lint          # ruff check + ruff format --check
 just fmt           # auto-fix and format
 just setup         # install Node.js dependencies (npm ci --ignore-scripts)
-just test          # run Node.js tests
+just test          # run Python and Node.js tests
+just test-py       # run Python tests
+just test-js       # run Node.js tests
 just update-locks  # update package-lock.json within package.json ranges
 ```
